@@ -132,27 +132,22 @@
   }
 
   async function buildTaste() {
-    const known = new Set(), seeds = new Map(), failed = [];
-    const add = (name, id, weight) => {
-      const k = name.toLowerCase(), s = seeds.get(k) || { name, id, weight: 0 };
-      s.weight += weight; s.id ||= id;
-      seeds.set(k, s);
-    };
+    const known = new Set(), songs = new Map(), failed = [];
     if (Spotify.connected()) for (const id of chosen) {
       try {
         for (const t of await Spotify.playlistTracks(id)) {
           for (const a of t.artists) known.add(Discover.trackKey(a, t.title));
-          add(t.artists[0], null, 1);
+          songs.set(Discover.trackKey(t.artists[0], t.title), { artist: t.artists[0], title: t.title });
         }
       } catch (e) { failed.push(e); }
     }
-    // La racine évite qu'un artiste très présent écrase tous les autres.
-    for (const s of seeds.values()) s.weight = Math.sqrt(s.weight);
-    const average = seeds.size ? [...seeds.values()].reduce((n, s) => n + s.weight, 0) / seeds.size : 1;
-    for (const a of artists) add(a.name, a.id, average * 2);
-    if (!seeds.size && failed.length) throw failed[0];
+    const seeds = [...songs.values()];
+    // Un artiste ajouté à la main compte comme quelques sons, sinon une grande playlist le noierait.
+    const copies = Math.max(1, Math.round(songs.size / 20));
+    for (const a of artists) for (let i = 0; i < copies; i++) seeds.push({ artist: a.name, id: a.id });
+    if (!seeds.length && failed.length) throw failed[0];
     if (failed.length) toast(failed.length > 1 ? failed.length + ' playlists n\'ont pas pu être lues.' : 'Une playlist n\'a pas pu être lue.');
-    return { seeds: [...seeds.values()], known };
+    return { seeds, known };
   }
 
   $('start').onclick = async () => {
@@ -232,7 +227,7 @@
       el('div', { className: 'bar' }, el('i')),
       el('div', { className: 'info' }, el('h2', { textContent: t.title }),
         el('p', { className: 'artist', textContent: t.artist }),
-        el('p', { className: 'why', textContent: 'Parce que tu aimes ' + t.why })),
+        el('p', { className: 'why', textContent: t.why })),
       el('div', { className: 'acts' },
         el('button', { textContent: 'Pas pour moi', onclick: () => {
           blocked.add(t.artistId); store('blocked', [...blocked]);

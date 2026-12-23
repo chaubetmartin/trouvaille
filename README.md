@@ -22,4 +22,4 @@ Spotify exige que le propriétaire de l'appli ait Premium. Il peut inviter jusqu
 
 ## Fonctionnement
 
-Spotify a fermé ses recommandations aux nouvelles applis. Les artistes proches, extraits et pochettes viennent donc de l'API publique de Deezer (usage non commercial). Tout est enregistré dans le navigateur, il n'y a pas de serveur.
+Spotify a fermé ses recommandations aux nouvelles applis. Les artistes proches, extraits et pochettes viennent donc de l'API publique de Deezer (usage non commercial). Chaque proposition part d'un seul son de la playlist, chacun à son tour. Avec une clé Last.fm dans `config.js`, on cherche des sons proches de ce titre précis, sinon des artistes proches du sien. Tout est enregistré dans le navigateur, il n'y a pas de serveur.

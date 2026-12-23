@@ -1,4 +1,8 @@
-// Trouve des titres proches des goûts choisis, via l'API publique de Deezer.
+// Trouve des titres proches des goûts choisis. Chaque proposition part d'UN seul
+// son (ou artiste), tiré sans tenir compte des autres.
+// - Avec une clé Last.fm : sons proches de ce titre précis (track.getSimilar).
+// - Sinon, ou si Last.fm ne connaît pas le titre : artistes proches selon Deezer.
+// Les extraits et les pochettes viennent toujours de Deezer.
 (() => {
   let n = 0;
   // Deezer n'autorise pas fetch() depuis un autre site : on passe par JSONP.
@@ -41,80 +45,129 @@
   const searchArtists = async q => (await jsonp('/search/artist', { q, limit: 6 })).data
     .map(a => ({ id: a.id, name: a.name, image: a.picture_medium }));
 
-  async function resolve(seed) {
-    if (seed.id) return seed.id;
-    const hits = (await cached('/search/artist', { q: seed.name, limit: 5 })).data;
-    const hit = hits.find(a => same(a.name, seed.name));
-    if (hit) seed.id = hit.id;
-    return hit?.id;
+  const quote = x => '"' + String(x).replace(/"/g, ' ') + '"';
+  const clean = title => title.replace(/\s*[([].*?[)\]]/g, '').replace(/\s+-\s+.*$/, '').trim() || title;
+
+  // Le titre sur Deezer. Passer par lui évite aussi de confondre deux artistes du même nom.
+  async function findTrack(artist, title) {
+    const hits = (await cached('/search', { q: 'artist:' + quote(artist) + ' track:' + quote(clean(title)), limit: 8 })).data;
+    const right = hits.filter(t => same(t.artist.name, artist) && same(clean(t.title), clean(title)));
+    return right.find(t => t.preview) || right[0] || null;
   }
 
+  async function artistId(seed) {
+    if (seed.id) return seed.id;
+    const track = seed.title && await findTrack(seed.artist, seed.title);
+    if (track) return (seed.id = track.artist.id);
+    const hits = (await cached('/search/artist', { q: seed.artist, limit: 5 })).data;
+    return (seed.id = hits.find(a => same(a.name, seed.artist))?.id);
+  }
+
+  const similar = new Map();
+  async function similarTracks(seed) {
+    const key = window.TROUVAILLE_CONFIG?.lastfmKey;
+    if (!key || !seed.title) return [];
+    if (similar.has(seed)) return similar.get(seed);
+    let list = [];
+    try {
+      const r = await fetch('https://ws.audioscrobbler.com/2.0/?' + new URLSearchParams({
+        method: 'track.getsimilar', artist: seed.artist, track: clean(seed.title),
+        autocorrect: 1, limit: 60, api_key: key, format: 'json'
+      }));
+      const tracks = (await r.json()).similartracks?.track;
+      if (!tracks) return []; // erreur de Last.fm : on réessaiera au prochain passage
+      list = tracks.map(t => ({ title: t.name, artist: t.artist.name, match: Number(t.match) || .01 }));
+    } catch { return []; }
+    similar.set(seed, list);
+    return list;
+  }
+
+  const random = list => list[Math.floor(Math.random() * list.length)];
   function pick(list, weight) {
     let r = Math.random() * list.reduce((s, x) => s + weight(x), 0);
     return list.find(x => (r -= weight(x)) < 0) || list.at(-1);
   }
 
-  // seeds : [{name, id?, weight}] ; known : clés des titres déjà connus ;
+  // seeds : [{artist, title?, id?}] ; known : clés des titres déjà connus ;
   // seen : clés déjà proposées ; blocked : ids d'artistes refusés.
   function create({ seeds, known, seen, blocked }) {
-    const pool = seeds.map(s => ({ ...s }));
-    const seedNames = new Set(pool.map(s => norm(s.name)));
-    const recent = [];
+    const pool = [...seeds], recent = [];
+    let deck = [];
+
+    // Comme un paquet de cartes : chaque son passe une fois avant que l'un d'eux revienne.
+    function draw() {
+      if (!deck.length) {
+        deck = [...pool];
+        for (let i = deck.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [deck[i], deck[j]] = [deck[j], deck[i]];
+        }
+      }
+      return deck.pop();
+    }
+
+    const fresh = (artist, title) => {
+      const key = trackKey(artist, title);
+      return !known.has(key) && !seen.has(key);
+    };
+    const allowed = id => !blocked.has(id) && !recent.includes(id);
+
+    async function bySong(seed) {
+      const list = (await similarTracks(seed)).filter(t => !same(t.artist, seed.artist) && fresh(t.artist, t.title));
+      for (let i = 0; i < 4 && list.length; i++) {
+        const choice = pick(list, t => t.match);
+        list.splice(list.indexOf(choice), 1);
+        const t = await findTrack(choice.artist, choice.title);
+        if (t?.preview && allowed(t.artist.id) && fresh(t.artist.name, t.title)) return t;
+      }
+      return null;
+    }
+
+    async function byArtist(seed) {
+      const id = await artistId(seed);
+      if (!id) { pool.splice(pool.indexOf(seed), 1); return null; }
+      const artists = (await cached('/artist/' + id + '/related', { limit: 25 })).data.filter(a => a.id !== id && allowed(a.id));
+      if (!artists.length) return null;
+      const tracks = (await cached('/artist/' + random(artists).id + '/top', { limit: 20 })).data
+        .filter(t => t.preview && fresh(t.artist.name, t.title));
+      return tracks.length ? random(tracks) : null;
+    }
 
     async function attempt() {
-      const seed = pick(pool, s => s.weight);
-      const id = await resolve(seed);
-      if (!id) { drop(seed); return null; }
-      let artists = (await cached('/artist/' + id + '/related', { limit: 25 })).data;
-      // Une fois sur quatre, on va un cran plus loin pour varier.
-      if (artists.length && Math.random() < .25) {
-        const hop = artists[Math.floor(Math.random() * artists.length)];
-        const further = (await cached('/artist/' + hop.id + '/related', { limit: 25 })).data;
-        if (further.length) artists = further;
-      }
-      artists = artists.filter(a => !seedNames.has(norm(a.name)) && !blocked.has(a.id) && !recent.includes(a.id));
-      if (!artists.length) { weaken(seed); return null; }
-      const artist = artists[Math.floor(Math.random() * artists.length)];
-      const tracks = (await cached('/artist/' + artist.id + '/top', { limit: 20 })).data.filter(t => {
-        const key = trackKey(t.artist.name, t.title);
-        return t.preview && !known.has(key) && !seen.has(key);
-      });
-      if (!tracks.length) { weaken(seed); return null; }
-      const t = tracks[Math.floor(Math.random() * tracks.length)];
+      const seed = draw();
+      const song = await bySong(seed);
+      const t = song || await byArtist(seed);
+      if (!t) return null;
       const key = trackKey(t.artist.name, t.title);
       seen.add(key);
-      recent.push(artist.id);
+      recent.push(t.artist.id);
       if (recent.length > 10) recent.shift();
       return {
         id: t.id, key, title: t.title, artist: t.artist.name, artistId: t.artist.id,
         cover: t.album.cover_big || '', thumb: t.album.cover_medium || t.album.cover_small || '',
-        preview: t.preview, why: seed.name
+        preview: t.preview,
+        why: !seed.title ? 'Parce que tu aimes ' + seed.artist
+          : (song ? 'Proche de' : 'À partir de') + ' «\u00a0' + seed.title + '\u00a0» de ' + seed.artist
       };
     }
-    const weaken = seed => { seed.weight *= .6; };
-    const drop = seed => { const i = pool.indexOf(seed); if (i >= 0) pool.splice(i, 1); };
 
     async function next() {
-      let error = null;
-      for (let i = 0; i < 14 && pool.length; i++) {
+      let errors = 0;
+      for (let i = 0; i < 30 && pool.length; i++) {
         try {
           const t = await attempt();
           if (t) return t;
         } catch (e) {
-          error = e;
+          if (++errors > 3) throw e;
           await new Promise(ok => setTimeout(ok, 700));
-          if (i >= 3) throw e;
         }
       }
-      if (error) throw error;
       return null;
     }
-    // Un titre gardé oriente la suite vers son artiste.
+    // Un titre gardé devient un point de départ de plus, à égalité avec les autres.
     function like(track) {
-      if (seedNames.has(norm(track.artist))) return;
-      seedNames.add(norm(track.artist));
-      const average = pool.reduce((s, x) => s + x.weight, 0) / (pool.length || 1) || 1;
-      pool.push({ id: track.artistId, name: track.artist, weight: average * 2 });
+      if (pool.some(s => s.title && trackKey(s.artist, s.title) === track.key)) return;
+      pool.push({ artist: track.artist, title: track.title, id: track.artistId });
     }
     return { next, like };
   }
