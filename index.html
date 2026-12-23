@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Trouvaille</title>
 <meta name="description" content="Scrolle pour découvrir de nouveaux sons proches de tes playlists.">
-<meta name="theme-color" content="#170b1c">
+<meta name="theme-color" content="#1f0f08">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="fire" aria-hidden="true"><canvas></canvas><canvas></canvas><canvas></canvas></div>
 
 <main id="view-feed" class="view" hidden>
   <div id="feed" tabindex="0" aria-label="Sons à découvrir"></div>
@@ -40,7 +41,11 @@
 
   <p id="error" class="error" role="alert"></p>
   <button id="start" class="primary">Découvrir</button>
-  <p class="small">Extraits de 30 secondes et artistes proches fournis par Deezer.</p>
+  <section>
+    <h2>Le feu</h2>
+    <button id="fire-toggle" class="secondary"></button>
+    <p class="small">Extraits de 30 secondes et artistes proches fournis par Deezer.</p>
+  </section>
 </main>
 
 <nav id="nav">
@@ -50,6 +55,7 @@
 </nav>
 <div id="toast" role="status"></div>
 
+<script src="fire.js"></script>
 <script src="config.js"></script>
 <script src="spotify.js"></script>
 <script src="discover.js"></script>

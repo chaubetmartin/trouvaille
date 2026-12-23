@@ -241,7 +241,6 @@
     const keep = el('button', { className: 'keep', onclick: () => toggleKeep(t, keep) });
     drawKeep(t, keep);
     const card = el('article', { className: 'card' },
-      el('img', { className: 'bg', src: t.thumb, alt: '' }),
       el('button', { className: 'cover', ariaLabel: 'Lecture ou pause', onclick: toggle },
         el('img', { src: t.cover, alt: '' }), el('span', { className: 'state' })),
       el('div', { className: 'bar' }, el('i')),
@@ -345,6 +344,11 @@
 
   // Un court silence WAV, pour débloquer la lecture sur mobile.
   const SILENCE = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==';
+
+  // ---------- Feu de cheminée ----------
+  const drawFire = () => { $('fire-toggle').textContent = Fire.on ? 'Figer le feu (économise la batterie)' : 'Ranimer le feu'; };
+  $('fire-toggle').onclick = () => { Fire.toggle(); drawFire(); };
+  drawFire();
 
   (async () => {
     drawChips(); show('sources');

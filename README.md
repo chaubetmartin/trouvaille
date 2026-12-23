@@ -3,6 +3,7 @@
 Scrolle pour découvrir de nouveaux sons proches de tes playlists Spotify.
 
 - Tu coches les playlists à explorer, ou tu ajoutes des artistes à la main (sans compte Spotify).
+- Le fond est un feu de cheminée animé (`fire.js`), que l’on peut figer dans « Mes goûts ».
 - Chaque écran joue un extrait de 30 secondes. Les titres déjà dans les playlists cochées sont écartés.
 - « Garder » ajoute le titre à tes trouvailles et, si Spotify est relié, à tes titres likés.
 
