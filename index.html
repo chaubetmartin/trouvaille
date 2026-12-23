@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Trouvaille</title>
+<meta name="description" content="Scrolle pour découvrir de nouveaux sons proches de tes playlists.">
+<meta name="theme-color" content="#170b1c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<main id="view-feed" class="view" hidden>
+  <div id="feed" tabindex="0" aria-label="Sons à découvrir"></div>
+</main>
+
+<main id="view-saved" class="view page" hidden>
+  <h1>Mes trouvailles</h1>
+  <div id="saved"></div>
+</main>
+
+<main id="view-sources" class="view page" hidden>
+  <h1>Trouvaille</h1>
+  <p class="lead">Choisis ce que tu aimes, puis scrolle pour découvrir des sons proches.</p>
+
+  <section>
+    <h2>Mes playlists Spotify</h2>
+    <div id="spotify-box"></div>
+  </section>
+
+  <section>
+    <h2>Mes artistes</h2>
+    <p>Marche sans compte Spotify. Ajoute-en 3 ou plus pour des découvertes variées.</p>
+    <input id="artist-search" type="search" placeholder="Chercher un artiste" autocomplete="off" aria-label="Chercher un artiste">
+    <div id="artist-results" class="list"></div>
+    <div id="artist-chips" class="chips"></div>
+  </section>
+
+  <p id="error" class="error" role="alert"></p>
+  <button id="start" class="primary">Découvrir</button>
+  <p class="small">Extraits de 30 secondes et artistes proches fournis par Deezer.</p>
+</main>
+
+<nav id="nav">
+  <button data-view="feed">Découvrir</button>
+  <button data-view="saved">Trouvailles</button>
+  <button data-view="sources">Mes goûts</button>
+</nav>
+<div id="toast" role="status"></div>
+
+<script src="config.js"></script>
+<script src="spotify.js"></script>
+<script src="discover.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
