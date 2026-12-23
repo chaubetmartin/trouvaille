@@ -91,7 +91,8 @@
   // seeds : [{artist, title?, id?}] ; known : clés des titres déjà connus ;
   // seen : clés déjà proposées ; blocked : ids d'artistes refusés.
   function create({ seeds, known, seen, blocked }) {
-    const pool = [...seeds], recent = [];
+    let pool = [...seeds];
+    const recent = [];
     let deck = [];
 
     // Comme un paquet de cartes : chaque son passe une fois avant que l'un d'eux revienne.
@@ -164,12 +165,31 @@
       }
       return null;
     }
+    const seedKey = s => s.title ? trackKey(s.artist, s.title) : 'artiste|' + s.id;
+    // Glisse un nouveau point de départ parmi les prochains tirages, sans attendre la fin du paquet.
+    const soon = seed => deck.splice(Math.max(0, deck.length - Math.floor(Math.random() * 6)), 0, seed);
+
     // Un titre gardé devient un point de départ de plus, à égalité avec les autres.
     function like(track) {
-      if (pool.some(s => s.title && trackKey(s.artist, s.title) === track.key)) return;
-      pool.push({ artist: track.artist, title: track.title, id: track.artistId });
+      if (pool.some(s => seedKey(s) === track.key)) return;
+      const seed = { artist: track.artist, title: track.title, id: track.artistId };
+      pool.push(seed);
+      soon(seed);
     }
-    return { next, like };
+    function unlike(track) {
+      const other = s => seedKey(s) !== track.key;
+      pool = pool.filter(other);
+      deck = deck.filter(other);
+    }
+    // Remplace les points de départ quand les playlists ont changé, sans perdre le fil.
+    function update(taste) {
+      const before = new Set(pool.map(seedKey)), after = new Set(taste.seeds.map(seedKey));
+      pool = [...taste.seeds];
+      deck = deck.filter(s => after.has(seedKey(s)));
+      for (const s of pool) if (!before.has(seedKey(s))) soon(s);
+      for (const key of taste.known) known.add(key);
+    }
+    return { next, like, unlike, update };
   }
 
   // Les liens d'extraits expirent : on en redemande un frais au besoin.

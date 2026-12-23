@@ -131,7 +131,7 @@
     }
   }
 
-  async function buildTaste() {
+  async function buildTaste(quiet) {
     const known = new Set(), songs = new Map(), failed = [];
     if (Spotify.connected()) for (const id of chosen) {
       try {
@@ -141,23 +141,43 @@
         }
       } catch (e) { failed.push(e); }
     }
+    // Les trouvailles gardées en explorant ces mêmes playlists comptent aussi.
+    for (const t of saved) {
+      const key = Discover.trackKey(t.artist, t.title);
+      known.add(key);
+      if (t.from?.length ? t.from.some(id => chosen.has(id)) : !chosen.size) songs.set(key, { artist: t.artist, title: t.title });
+    }
     const seeds = [...songs.values()];
     // Un artiste ajouté à la main compte comme quelques sons, sinon une grande playlist le noierait.
     const copies = Math.max(1, Math.round(songs.size / 20));
     for (const a of artists) for (let i = 0; i < copies; i++) seeds.push({ artist: a.name, id: a.id });
     if (!seeds.length && failed.length) throw failed[0];
-    if (failed.length) toast(failed.length > 1 ? failed.length + ' playlists n\'ont pas pu être lues.' : 'Une playlist n\'a pas pu être lue.');
-    return { seeds, known };
+    if (failed.length && !quiet) toast(failed.length > 1 ? failed.length + ' playlists n\'ont pas pu être lues.' : 'Une playlist n\'a pas pu être lue.');
+    return { seeds, known, complete: !failed.length };
   }
 
+  // Relit les playlists en arrière-plan : les sons ajoutés dans Spotify rejoignent le feed en cours.
+  let synced = 0;
+  async function sync() {
+    if (!engine || !chosen.size || !Spotify.connected() || Date.now() - synced < 60000) return;
+    synced = Date.now();
+    const mine = run, before = signature();
+    if (before !== engineFor) return;
+    try {
+      const taste = await buildTaste(true);
+      if (mine === run && taste.complete && signature() === before) engine.update(taste);
+    } catch {}
+  }
+
+  const signature = () => JSON.stringify([artists.map(a => a.id), [...chosen], Spotify.connected()]);
   $('start').onclick = async () => {
     $('error').textContent = '';
     if (!artists.length && !(chosen.size && Spotify.connected())) {
       $('error').textContent = 'Choisis d\'abord une playlist ou un artiste.';
       return;
     }
-    const signature = JSON.stringify([artists.map(a => a.id), [...chosen], Spotify.connected()]);
-    if (engine && signature === engineFor) return show('feed');
+    const wanted = signature();
+    if (engine && wanted === engineFor) { sync(); return show('feed'); }
     // Débloque le son tant qu'on est dans le geste de l'utilisateur.
     audio.src = SILENCE; audio.play().catch(() => {});
     $('start').disabled = true; $('start').textContent = 'Je prépare tes découvertes…';
@@ -165,7 +185,7 @@
       const taste = await buildTaste();
       if (!taste.seeds.length) throw new Error('Ces playlists ne contiennent aucun titre.');
       engine = Discover.create({ ...taste, seen, blocked });
-      engineFor = signature;
+      engineFor = wanted; synced = Date.now();
       run++; loading = false; current = null; muted = false;
       observer.disconnect();
       $('feed').replaceChildren();
@@ -276,8 +296,9 @@
     } catch { if (card === current) toast('Extrait indisponible, passe au suivant.'); }
   };
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) audio.pause();
-    else if (current && !muted && !$('view-feed').hidden) play();
+    if (document.hidden) return audio.pause();
+    sync();
+    if (current && !muted && !$('view-feed').hidden) play();
   });
   document.addEventListener('keydown', e => {
     if ($('view-feed').hidden || e.target.closest('button,a')) return;
@@ -296,9 +317,10 @@
     if (isKept(t)) {
       saved = saved.filter(s => s.id !== t.id);
       store('saved', saved); drawKeep(t, button);
+      engine.unlike(t);
       return toast('Retiré de tes trouvailles.');
     }
-    const entry = { id: t.id, title: t.title, artist: t.artist, thumb: t.thumb };
+    const entry = { id: t.id, title: t.title, artist: t.artist, thumb: t.thumb, from: [...chosen] };
     saved.unshift(entry); store('saved', saved); drawKeep(t, button);
     engine.like(t);
     if (!Spotify.connected()) return toast('Ajouté à tes trouvailles.');
@@ -315,6 +337,7 @@
       el('a', { href: spotifyLink(t), target: '_blank', rel: 'noopener', textContent: 'Spotify' }),
       el('button', { textContent: 'Retirer', onclick: () => {
         saved = saved.filter(s => s.id !== t.id); store('saved', saved); drawSaved();
+        engine?.unlike({ key: Discover.trackKey(t.artist, t.title) });
         for (const c of cards()) drawKeep(c.track, c.querySelector('.keep'));
       } })))
       : [el('p', { className: 'lead', textContent: 'Rien pour l\'instant. Appuie sur « Garder » quand un son te plaît.' })]));
